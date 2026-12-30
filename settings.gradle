@@ -1,0 +1,2 @@
+rootProject.name = "MarocSimulator"
+include(":app")
