@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Maroc Simulator 3D — بداية جديدة</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #0ea5e9;
+    font-family: system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .hide { display: none !important; }
+  .pill {
+    pointer-events: auto;
+    background: rgba(15, 23, 42, 0.78);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .topbar {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .controls {
+    position: fixed;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: 14px;
+    right: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+  .btn {
+    pointer-events: auto;
+    border: 2px solid #fff;
+    border-radius: 16px;
+    color: #fff;
+    font-weight: 900;
+    font-size: 15px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  #btnGas { width: 78px; height: 106px; background: #15803d; }
+  #btnBrake { width: 78px; height: 74px; background: #b91c1c; }
+  #btnLeft, #btnRight { width: 64px; height: 64px; background: #1e293b; }
+  #startOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    color: #fff;
+    background: linear-gradient(150deg, #0c4a6e, #0f766e, #b91c1c);
+  }
+  #startBtn {
+    background: #facc15;
+    color: #0f172a;
+    border: none;
+    border-radius: 999px;
+    padding: 14px 34px;
+    font-size: 19px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hud hide">
+  <div class="topbar">
+    <div class="row">
+      <div class="pill">💰 <span id="money">50</span> د</div>
+      <div class="pill">🧍 <span id="rides">0</span></div>
+      <div class="pill"><span id="speed">0</span> كم/س</div>
+      <button id="btnHorn" class="pill" style="cursor:pointer">📢 كلاكسون</button>
+      <button id="btnNitro" class="pill" style="cursor:pointer">⚡ نيترو</button>
+      <button id="btnMonster" class="pill" style="cursor:pointer">👿 وحش</button>
+      <button id="btnReset" class="pill" style="cursor:pointer">🔄 رجوع</button>
+    </div>
+    <div class="pill" id="status">بلا ملفات خارجية • 3D جاهز</div>
+  </div>
+
+  <div class="controls" dir="ltr">
+    <div class="row">
+      <button id="btnLeft" class="btn">◀</button>
+      <button id="btnRight" class="btn">▶</button>
+    </div>
+    <div class="row" style="align-items:flex-end">
+      <button id="btnBrake" class="btn">فران</button>
+      <button id="btnGas" class="btn">زيد</button>
+    </div>
+  </div>
+</div>
+
+<div id="startOverlay">
+  <h1 style="margin:0;font-size:34px;font-weight:900">Maroc Simulator 3D</h1>
+  <p style="margin:0;max-width:360px;opacity:.92">
+    نسخة بداية نظيفة من الصفر بلا أي ملفات <code>models/</code> أو <code>audio/</code> أو <code>radio/</code>.
+  </p>
+  <button id="startBtn">بدا دابا 🚕</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/game-audio.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x38bdf8);
+scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0045);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.2, 450);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+$('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.0));
+const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+sun.position.set(35, 60, 25);
+sun.castShadow = true;
+scene.add(sun);
+
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(24, 340),
+  new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+);
+road.rotation.x = -Math.PI / 2;
+road.receiveShadow = true;
+scene.add(road);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(520, 520),
+  new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.9 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.15;
+scene.add(ground);
+
+for (let z = -140; z <= 140; z += 28) {
+  [-15, 15].forEach((x, idx) => {
+    const h = 10 + ((Math.abs(z) + idx * 7) % 18);
+    const b = new THREE.Mesh(
+      new THREE.BoxGeometry(10, h, 12),
+      new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xf5e6c8 : 0xe2e8f0, roughness: 0.8 })
+    );
+    b.position.set(x, h * 0.5, z);
+    b.castShadow = true;
+    b.receiveShadow = true;
+    scene.add(b);
+  });
+}
+
+const taxi = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.95, 4.3), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+body.position.y = 0.72;
+body.castShadow = true;
+const roof = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.7, 2.2), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+roof.position.set(0, 1.48, -0.2);
+taxi.add(body, roof);
+scene.add(taxi);
+
+const fareBeacon = new THREE.Mesh(
+  new THREE.TorusGeometry(2.2, 0.14, 10, 28),
+  new THREE.MeshBasicMaterial({ color: 0x22c55e })
+);
+fareBeacon.rotation.x = Math.PI / 2;
+fareBeacon.position.set(0, 0.12, 48);
+scene.add(fareBeacon);
+
+let money = 50;
+let rides = 0;
+let hasPassenger = false;
+let nitroTimer = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem('maroc_starter_save') || '{}');
+  if (Number.isFinite(saved.money)) money = saved.money;
+  if (Number.isFinite(saved.rides)) rides = saved.rides;
+} catch (_) {}
+$('money').textContent = String(money);
+$('rides').textContent = String(rides);
+
+function persistSave() {
+  try { localStorage.setItem('maroc_starter_save', JSON.stringify({ money, rides })); } catch (_) {}
+}
+
+function nextFarePoint() {
+  const side = Math.random() < 0.5 ? -4.5 : 4.5;
+  let z = (Math.random() * 2 - 1) * 125;
+  if (Math.abs(z - car.z) < 28) z = clamp(car.z + (z >= 0 ? 55 : -55), -135, 135);
+  fareBeacon.position.set(side, 0.12, z);
+}
+nextFarePoint();
+
+const monsterGroup = new THREE.Group();
+const mBody = new THREE.Mesh(
+  new THREE.BoxGeometry(2.9, 1.45, 5.4),
+  new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.5 })
+);
+mBody.position.y = 1.05;
+mBody.castShadow = true;
+const mLight = new THREE.Mesh(
+  new THREE.BoxGeometry(2.2, 0.32, 0.5),
+  new THREE.MeshBasicMaterial({ color: 0xef4444 })
+);
+mLight.position.set(0, 1.95, 2.1);
+const mGlow = new THREE.PointLight(0xef4444, 2.4, 24);
+mGlow.position.set(0, 2.5, 2.4);
+monsterGroup.add(mBody, mLight, mGlow);
+scene.add(monsterGroup);
+
+const monster = { x: 0, z: -75, h: 0, v: 0, active: true, alertCooldown: 0 };
+
+const car = { x: 0, z: 0, h: 0, v: 0 };
+const input = { gas: false, brake: false, left: false, right: false };
+let started = false;
+
+function bindHold(id, key) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); input[key] = true; });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => { input[key] = false; }));
+}
+bindHold('btnGas', 'gas');
+bindHold('btnBrake', 'brake');
+bindHold('btnLeft', 'left');
+bindHold('btnRight', 'right');
+
+addEventListener('keydown', e => {
+  if (e.code === 'KeyW' || e.code === 'ArrowUp') input.gas = true;
+  if (e.code === 'KeyS' || e.code === 'ArrowDown') input.brake = true;
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') input.left = true;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') input.right = true;
+});
+addEventListener('keyup', e => {
+  if (e.code === 'KeyW' || e.code === 'ArrowUp') input.gas = false;
+  if (e.code === 'KeyS' || e.code === 'ArrowDown') input.brake = false;
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') input.left = false;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') input.right = false;
+});
+
+$('btnHorn').addEventListener('click', () => {
+  if (window.StarterAudio) window.StarterAudio.horn();
+});
+$('btnNitro').addEventListener('click', () => {
+  nitroTimer = 2.6;
+  $('status').textContent = '⚡ نيترو شاعل!';
+  if (window.StarterAudio && window.StarterAudio.nitroBoost) window.StarterAudio.nitroBoost();
+});
+$('btnMonster').addEventListener('click', () => {
+  monster.active = !monster.active;
+  monsterGroup.visible = monster.active;
+  if (monster.active) {
+    monster.x = car.x + (car.x >= 0 ? -4 : 4);
+    monster.z = clamp(car.z - 42, -150, 150);
+    if (window.StarterAudio && window.StarterAudio.monsterAlert) window.StarterAudio.monsterAlert();
+    $('status').textContent = '👿 الوحش خرج يطاردك!';
+  } else {
+    $('status').textContent = '🛡️ هربتي من الوحش';
+  }
+});
+$('btnReset').addEventListener('click', () => {
+  car.x = 0; car.z = 0; car.h = 0; car.v = 0;
+});
+$('startBtn').addEventListener('click', () => {
+  $('startOverlay').classList.add('hide');
+  $('hud').classList.remove('hide');
+  started = true;
+  if (window.StarterAudio) window.StarterAudio.unlock();
+});
+
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  if (started) {
+    if (nitroTimer > 0) {
+      nitroTimer = Math.max(0, nitroTimer - dt);
+      car.v += 28 * dt;
+    }
+    if (input.gas) car.v += 16 * dt;
+    else if (input.brake) car.v -= 22 * dt;
+    else car.v *= Math.exp(-2.2 * dt);
+
+    const maxFwd = nitroTimer > 0 ? 40 : 26;
+    car.v = clamp(car.v, -9, maxFwd);
+    const turn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    if (Math.abs(car.v) > 0.3) car.h += turn * 1.9 * dt;
+
+    car.x = clamp(car.x + Math.sin(car.h) * car.v * dt, -9.5, 9.5);
+    car.z = clamp(car.z + Math.cos(car.h) * car.v * dt, -155, 155);
+
+    taxi.position.set(car.x, 0, car.z);
+    taxi.rotation.y = car.h;
+    $('speed').textContent = String(Math.round(Math.abs(car.v) * 3.6));
+
+    fareBeacon.rotation.z += dt * 1.8;
+    if (Math.hypot(car.x - fareBeacon.position.x, car.z - fareBeacon.position.z) < 4.2) {
+      if (!hasPassenger) {
+        hasPassenger = true;
+        fareBeacon.material.color.setHex(0xfacc15);
+        $('status').textContent = '🧍 ركب الزبون! وصّلو للعلامة الصفراء';
+        nextFarePoint();
+      } else {
+        hasPassenger = false;
+        rides += 1;
+        money += 25;
+        $('rides').textContent = String(rides);
+        $('money').textContent = String(money);
+        fareBeacon.material.color.setHex(0x22c55e);
+        $('status').textContent = '💰 وصلتي الزبون (+25 د)';
+        persistSave();
+        if (window.StarterAudio && window.StarterAudio.fareChime) window.StarterAudio.fareChime();
+        nextFarePoint();
+      }
+    }
+
+    if (monster.active) {
+      const dx = car.x - monster.x;
+      const dz = car.z - monster.z;
+      const dist = Math.hypot(dx, dz);
+      const targetYaw = Math.atan2(dx, dz);
+      const diff = Math.atan2(Math.sin(targetYaw - monster.h), Math.cos(targetYaw - monster.h));
+      monster.h += diff * Math.min(1, 3.2 * dt);
+
+      const desiredSpeed = dist > 14 ? 23 : 12;
+      monster.v += (desiredSpeed - monster.v) * Math.min(1, 2.5 * dt);
+      monster.x = clamp(monster.x + Math.sin(monster.h) * monster.v * dt, -9.8, 9.8);
+      monster.z = clamp(monster.z + Math.cos(monster.h) * monster.v * dt, -155, 155);
+
+      monsterGroup.position.set(monster.x, 0, monster.z);
+      monsterGroup.rotation.y = monster.h;
+      mGlow.intensity = 1.6 + Math.abs(Math.sin(now * 0.012)) * 3.2;
+
+      if (dist < 3.6) {
+        car.v *= 0.35;
+        car.x = clamp(car.x + (dx >= 0 ? 1.4 : -1.4), -9.5, 9.5);
+        money = Math.max(0, money - 5);
+        $('money').textContent = String(money);
+        persistSave();
+        if (monster.alertCooldown <= 0 && window.StarterAudio && window.StarterAudio.monsterAlert) {
+          window.StarterAudio.monsterAlert();
+          monster.alertCooldown = 2.2;
+        }
+      }
+      if (monster.alertCooldown > 0) monster.alertCooldown -= dt;
+    }
+  }
+
+  const camDist = 11;
+  camera.position.lerp(
+    new THREE.Vector3(car.x - Math.sin(car.h) * camDist, 5.2, car.z - Math.cos(car.h) * camDist),
+    1 - Math.exp(-8 * dt)
+  );
+  camera.lookAt(car.x, 1.3, car.z);
+  renderer.render(scene, camera);
+}
+loop(performance.now());
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
